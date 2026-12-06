@@ -317,8 +317,4 @@ secure_note/
 | `.gitignore` | Mengatur file yang tidak disertakan dalam Git. |
 | `screenshots/` | Dokumentasi visual dan bukti pengujian aplikasi. |
 
-## Catatan Keamanan
 
-Implementasi Stream XOR dan HMAC-SHA256 pada proyek ini ditujukan untuk pembelajaran konsep enkripsi dan verifikasi integritas. Implementasi ini bersifat edukatif dan bukan pengganti algoritma enkripsi terstandardisasi yang telah diaudit untuk penggunaan produksi.
-
-Untuk aplikasi produksi, gunakan skema authenticated encryption (AEAD) yang telah teruji, misalnya XChaCha20-Poly1305 melalui libsodium. Simpan APP_KEY secara rahasia dan terpisah dari source code serta database.
