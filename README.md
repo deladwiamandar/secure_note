@@ -20,41 +20,93 @@ Secure Notes adalah aplikasi web untuk mengelola catatan menggunakan PHP dan MyS
 - HMAC-SHA256
 - HTML dan CSS
 
-## Tampilan Aplikasi
+## Implementasi Kriptografi (`Crypto.php`)
 
-### Halaman utama
+Implementasi enkripsi dan dekripsi berada pada kelas `StreamXorCrypto` di `Crypto.php`. Kode berikut memperlihatkan bagian utama yang membentuk keystream, mengenkripsi plaintext, memverifikasi integritas, dan mendekripsi ciphertext.
 
-Halaman utama menampilkan daftar catatan yang tersimpan.
+### 1. Validasi dan pemisahan kunci
 
-![Halaman utama Secure Notes](screenshots/01-dashboard.png)
+`APP_KEY` harus berupa 64 karakter heksadesimal (32 byte). Master key diturunkan menjadi dua kunci berbeda: satu untuk pembangkitan keystream dan satu untuk autentikasi data.
 
-### Menambahkan catatan
+```php
+public function __construct(string $masterKeyHex) {
+    if (!preg_match('/^[a-fA-F0-9]{64}$/', $masterKeyHex)) {
+        throw new RuntimeException('APP_KEY harus berupa 64 karakter hexadecimal (32 byte).');
+    }
 
-Pengguna mengisi judul dan isi catatan melalui formulir. Data dienkripsi sebelum disimpan ke database.
+    $masterKey = hex2bin($masterKeyHex);
+    if ($masterKey === false) {
+        throw new RuntimeException('APP_KEY tidak valid.');
+    }
 
-![Form tambah catatan](screenshots/02-create-note.png)
+    // Key separation: satu master key diturunkan menjadi dua kunci berbeda.
+    $this->encKey = hash_hmac('sha256', 'secure-notes-encryption', $masterKey, true);
+    $this->macKey = hash_hmac('sha256', 'secure-notes-authentication', $masterKey, true);
+}
+```
 
-### Membaca catatan
+### 2. Pembangkitan keystream
 
-Aplikasi memverifikasi integritas ciphertext dan mendekripsi data sebelum menampilkan isi catatan.
+Fungsi `makeKeystream()` menghasilkan blok keystream 32 byte menggunakan HMAC-SHA256 dari nonce dan counter. Blok-blok tersebut digabungkan hingga panjangnya mencukupi plaintext atau ciphertext.
 
-![Tampilan membaca catatan](screenshots/03-read-note.png)
+```php
+private function makeKeystream(string $nonce, int $length): string {
+    $stream = '';
+    $counter = 0;
+    while (strlen($stream) < $length) {
+        // Setiap blok keystream berukuran 32 byte.
+        $stream .= hash_hmac('sha256', $nonce . pack('N', $counter), $this->encKey, true);
+        $counter++;
+    }
 
-### Mengubah catatan
+    return substr($stream, 0, $length);
+}
+```
 
-Pengguna dapat memperbarui judul atau isi catatan. Data terbaru dienkripsi sebelum disimpan.
+### 3. Proses enkripsi
 
-![Form ubah catatan](screenshots/04-update-note.png)
+Fungsi `encrypt()` membuat nonce acak 16 byte, membangkitkan keystream, lalu melakukan operasi XOR antara plaintext dan keystream. HMAC-SHA256 dihitung dari nonce dan ciphertext. Hasil akhirnya disusun sebagai `Nonce || Tag || Ciphertext` dan diubah ke Base64.
 
-### Menghapus catatan
+```php
+public function encrypt(string $plaintext): string {
+    $nonce = random_bytes(16); // nonce baru untuk setiap enkripsi
+    $keystream = $this->makeKeystream($nonce, strlen($plaintext));
+    $ciphertext = $plaintext ^ $keystream;
 
-Catatan dapat dihapus melalui antarmuka aplikasi.
+    // Tag autentikasi mengikat nonce dan ciphertext.
+    $tag = hash_hmac('sha256', $nonce . $ciphertext, $this->macKey, true);
 
-![Proses hapus catatan](screenshots/05-delete-note.png)
+    // Format biner: nonce (16 byte) || tag (32 byte) || ciphertext.
+    return base64_encode($nonce . $tag . $ciphertext);
+}
+```
 
-## Implementasi Stream XOR
+### 4. Proses dekripsi dan verifikasi integritas
 
-Aplikasi membangkitkan keystream menggunakan HMAC-SHA256. Plaintext kemudian dioperasikan dengan XOR terhadap keystream untuk menghasilkan ciphertext.
+Fungsi `decrypt()` mendekode Base64, memisahkan nonce, tag, dan ciphertext, lalu menghitung ulang tag HMAC. `hash_equals()` membandingkan tag secara aman. Operasi XOR hanya dilakukan setelah verifikasi berhasil.
+
+```php
+public function decrypt(string $encoded): string {
+    $payload = base64_decode($encoded, true);
+    if ($payload === false || strlen($payload) < 48) {
+        throw new RuntimeException('Data terenkripsi tidak valid atau rusak.');
+    }
+
+    $nonce = substr($payload, 0, 16);
+    $tag = substr($payload, 16, 32);
+    $ciphertext = substr($payload, 48);
+
+    $expectedTag = hash_hmac('sha256', $nonce . $ciphertext, $this->macKey, true);
+    if (!hash_equals($expectedTag, $tag)) {
+        throw new RuntimeException('Verifikasi integritas gagal. Data mungkin telah diubah atau kunci salah.');
+    }
+
+    $keystream = $this->makeKeystream($nonce, strlen($ciphertext));
+    return $ciphertext ^ $keystream;
+}
+```
+
+### Ringkasan format data
 
 ```text
 Keystream block = HMAC-SHA256(Encryption Key, Nonce || Counter)
@@ -62,24 +114,6 @@ Ciphertext      = Plaintext XOR Keystream
 Tag             = HMAC-SHA256(Authentication Key, Nonce || Ciphertext)
 Storage         = Base64(Nonce || Tag || Ciphertext)
 ```
-
-### Proses enkripsi
-
-1. `APP_KEY` diberikan dalam bentuk 64 karakter heksadesimal (32 byte).
-2. Master key diturunkan menjadi encryption key dan authentication key yang terpisah.
-3. Nonce acak sepanjang 16 byte dibuat untuk setiap proses enkripsi.
-4. Keystream dibangkitkan per blok menggunakan HMAC-SHA256 dengan nonce dan counter.
-5. Plaintext di-XOR dengan keystream untuk menghasilkan ciphertext.
-6. HMAC-SHA256 dihitung dari nonce dan ciphertext.
-7. Nonce, tag, dan ciphertext digabungkan lalu disimpan dalam format Base64.
-
-### Proses dekripsi
-
-1. Data Base64 didekode dan dipisahkan menjadi nonce, tag, dan ciphertext.
-2. Aplikasi menghitung ulang tag menggunakan authentication key.
-3. Tag yang diterima dibandingkan dengan tag hasil perhitungan menggunakan `hash_equals()`.
-4. Jika verifikasi berhasil, keystream dibangkitkan kembali dan operasi XOR dilakukan untuk memperoleh plaintext.
-5. Jika verifikasi gagal, proses dekripsi ditolak.
 
 Judul dan isi catatan dienkripsi secara terpisah sehingga masing-masing menggunakan nonce acak sendiri.
 
@@ -113,15 +147,9 @@ Database bernama `secure_notes` menggunakan tabel `notes` dengan kolom berikut:
 | `created_at` | Waktu pembuatan catatan. |
 | `updated_at` | Waktu terakhir catatan diperbarui. |
 
-### Bukti penyimpanan ciphertext
-
-Kolom judul dan isi pada tabel `notes` menyimpan data terenkripsi, bukan plaintext.
-
-![Ciphertext pada database](screenshots/10-database-ciphertext.png)
-
 ## Pengujian
 
-Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mekanisme verifikasi integritas.
+Pengujian berikut memeriksa fungsi CRUD, penyimpanan ciphertext, dan mekanisme verifikasi integritas. Setiap skenario dilengkapi prosedur, hasil yang diharapkan, dan referensi screenshot.
 
 ### 1. Create — menambahkan catatan
 
@@ -129,7 +157,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** catatan berhasil disimpan dan muncul pada daftar.
 
-![Pengujian Create](screenshots/06-test-create.png)
+![Pengujian Create](screenshots/01-test-create.png)
 
 ### 2. Read — membaca catatan
 
@@ -137,7 +165,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** data ditampilkan sebagai plaintext setelah verifikasi HMAC dan dekripsi berhasil.
 
-![Pengujian Read](screenshots/07-test-read.png)
+![Pengujian Read](screenshots/02-test-read.png)
 
 ### 3. Update — mengubah catatan
 
@@ -145,7 +173,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** perubahan tersimpan dan data terbaru dapat dibaca kembali.
 
-![Pengujian Update](screenshots/08-test-update.png)
+![Pengujian Update](screenshots/03-test-update.png)
 
 ### 4. Delete — menghapus catatan
 
@@ -153,7 +181,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** catatan tidak lagi muncul pada daftar dan record terkait terhapus dari database.
 
-![Pengujian Delete](screenshots/09-test-delete.png)
+![Pengujian Delete](screenshots/04-test-delete.png)
 
 ### 5. Pemeriksaan ciphertext pada database
 
@@ -161,7 +189,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** database menyimpan ciphertext Base64, bukan judul dan isi dalam bentuk plaintext.
 
-![Pengujian penyimpanan ciphertext](screenshots/10-database-ciphertext.png)
+![Penyimpanan ciphertext pada database](screenshots/05-database-ciphertext.png)
 
 ### 6. Pengujian integritas ciphertext
 
@@ -169,7 +197,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** verifikasi HMAC gagal dan proses dekripsi ditolak.
 
-![Pengujian ciphertext yang diubah](screenshots/11-test-tampered-ciphertext.png)
+![Pengujian ciphertext yang diubah](screenshots/06-test-tampered-ciphertext.png)
 
 ### 7. Pengujian APP_KEY berbeda
 
@@ -177,7 +205,7 @@ Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext, dan mek
 
 **Hasil yang diharapkan:** verifikasi integritas gagal dan data tidak berhasil didekripsi.
 
-![Pengujian APP_KEY berbeda](screenshots/12-test-wrong-app-key.png)
+![Pengujian APP_KEY berbeda](screenshots/07-test-wrong-app-key.png)
 
 ## Instalasi dan Menjalankan Aplikasi
 
@@ -262,18 +290,13 @@ secure_note/
 │   └── style.css
 ├── screenshots/
 │   ├── .gitkeep
-│   ├── 01-dashboard.png
-│   ├── 02-create-note.png
-│   ├── 03-read-note.png
-│   ├── 04-update-note.png
-│   ├── 05-delete-note.png
-│   ├── 06-test-create.png
-│   ├── 07-test-read.png
-│   ├── 08-test-update.png
-│   ├── 09-test-delete.png
-│   ├── 10-database-ciphertext.png
-│   ├── 11-test-tampered-ciphertext.png
-│   └── 12-test-wrong-app-key.png
+│   ├── 01-test-create.png
+│   ├── 02-test-read.png
+│   ├── 03-test-update.png
+│   ├── 04-test-delete.png
+│   ├── 05-database-ciphertext.png
+│   ├── 06-test-tampered-ciphertext.png
+│   └── 07-test-wrong-app-key.png
 ├── Crypto.php
 ├── config.php
 ├── index.php
@@ -292,11 +315,10 @@ secure_note/
 | `assets/style.css` | Pengaturan tampilan antarmuka. |
 | `.env.example` | Contoh nama environment variable yang digunakan aplikasi. |
 | `.gitignore` | Mengatur file yang tidak disertakan dalam Git. |
-| `screenshots/` | Dokumentasi visual tampilan aplikasi dan bukti pengujian. |
-| `screenshots/.gitkeep` | Menjaga direktori screenshot tetap tercatat di Git ketika belum berisi gambar. |
+| `screenshots/` | Dokumentasi visual dan bukti pengujian aplikasi. |
 
 ## Catatan Keamanan
 
-Proyek ini dibuat untuk pembelajaran dan demonstrasi konsep Stream XOR serta pemeriksaan integritas menggunakan HMAC-SHA256. Implementasi ini bersifat edukatif dan bukan pengganti algoritma enkripsi terstandardisasi yang telah diaudit untuk penggunaan produksi.
+Implementasi Stream XOR dan HMAC-SHA256 pada proyek ini ditujukan untuk pembelajaran konsep enkripsi dan verifikasi integritas. Implementasi ini bersifat edukatif dan bukan pengganti algoritma enkripsi terstandardisasi yang telah diaudit untuk penggunaan produksi.
 
 Untuk aplikasi produksi, gunakan skema authenticated encryption (AEAD) yang telah teruji, misalnya XChaCha20-Poly1305 melalui libsodium. Simpan APP_KEY secara rahasia dan terpisah dari source code serta database.
