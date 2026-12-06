@@ -1,142 +1,160 @@
-# Secure Notes — CRUD PHP dengan Stream XOR
+# Secure Notes PHP
 
-Aplikasi web sederhana untuk demonstrasi operasi **Create, Read, Update, Delete (CRUD)** pada MySQL dengan enkripsi simetris berbasis **Stream XOR**.
+**Implementasi Stream XOR dan HMAC-SHA256 menggunakan PHP & MySQL**
 
-## 1. Teknologi
+Secure Notes PHP adalah aplikasi web sederhana untuk mengelola catatan
+pribadi dengan operasi CRUD. Catatan dienkripsi sebelum disimpan ke
+database dan diverifikasi sebelum ditampilkan kembali.
 
-- Xampp
-- Php
-- MySQL
-- Visual Studio
+## Fitur
 
-## 2. Fitur
+-   **Create, Read, Update, Delete (CRUD)** untuk catatan.
+-   Enkripsi judul dan isi catatan menggunakan Stream XOR.
+-   Nonce acak 16 byte untuk setiap proses enkripsi.
+-   HMAC-SHA256 untuk pembentukan keystream dan verifikasi integritas.
+-   Data disimpan sebagai Base64 dari gabungan nonce, tag autentikasi,
+    dan ciphertext.
+-   Verifikasi tag menggunakan `hash_equals()` sebelum dekripsi.
 
-1. **Create** — pengguna memasukkan judul dan isi catatan. PHP mengenkripsi keduanya sebelum INSERT ke database.
-2. **Read** — aplikasi mengambil ciphertext dari MySQL, memverifikasi tag HMAC, lalu mendekripsi data untuk ditampilkan.
-3. **Update** — data lama diganti dengan hasil enkripsi terbaru sebelum UPDATE.
-4. **Delete** — catatan dihapus berdasarkan ID menggunakan prepared statement.
+## Teknologi
 
-Judul dan isi catatan sama-sama disimpan dalam bentuk terenkripsi. Database tidak menyimpan plaintext catatan.
+-   PHP
+-   MySQL
+-   XAMPP
+-   PDO
+-   HTML dan CSS
 
-## 3. Struktur folder
+## Cara Kerja Kriptografi
 
-```text
+1.  Aplikasi membuat nonce acak.
+2.  Master key diturunkan menjadi kunci enkripsi dan kunci autentikasi.
+3.  HMAC-SHA256 membentuk keystream berdasarkan nonce dan counter.
+4.  Plaintext dienkripsi dengan operasi XOR:
+    `Ciphertext = Plaintext XOR Keystream`.
+5.  HMAC-SHA256 menghasilkan tag autentikasi untuk nonce dan ciphertext.
+6.  Saat data dibaca, tag diverifikasi terlebih dahulu. Dekripsi hanya
+    dilakukan jika verifikasi berhasil.
+
+Format penyimpanan: `Base64(Nonce || Tag || Ciphertext)`.
+
+## Struktur Proyek
+
+``` text
 secure_notes_php/
 ├── assets/
-│   └── style.css
-├── config.php
+│   ├── style.css
+│   └── screenshots/
 ├── Crypto.php
+├── config.php
 ├── index.php
 ├── database.sql
 ├── .env.example
 ├── .gitignore
+├── PANDUAN_PENGGUNA.md
 └── README.md
 ```
 
-## 4. Cara kerja algoritma Stream XOR
+  File                    Keterangan
+  ----------------------- -------------------------------------------
+  `index.php`             Antarmuka dan proses CRUD
+  `Crypto.php`            Fungsi enkripsi, dekripsi, dan verifikasi
+  `config.php`            Konfigurasi database dan APP_KEY
+  `database.sql`          Struktur database
+  `PANDUAN_PENGGUNA.md`   Panduan penggunaan
 
-Aplikasi menggunakan alur berikut:
+## Instalasi dan Menjalankan
 
-1. PHP membuat **nonce acak 16 byte** untuk setiap proses enkripsi.
-2. Master key 32 byte diturunkan menjadi dua kunci terpisah menggunakan HMAC-SHA256: kunci enkripsi dan kunci autentikasi.
-3. Keystream dibuat per blok 32 byte dengan HMAC-SHA256 dari `nonce || counter`.
-4. Plaintext di-XOR dengan keystream:
+1.  Jalankan Apache dan MySQL melalui XAMPP.
 
-   `Ciphertext = Plaintext XOR Keystream`
+2.  Letakkan folder proyek di `C:\xampp\htdocs\secure_notes_php`.
 
-5. Aplikasi membuat tag integritas:
+3.  Buka phpMyAdmin (`http://localhost/phpmyadmin`) dan import
+    `database.sql`.
 
-   `Tag = HMAC-SHA256(nonce || ciphertext, MAC_Key)`
+4.  Buat APP_KEY 32 byte (64 karakter hexadecimal):
 
-6. Data yang disimpan ke database adalah Base64 dari gabungan:
+    ``` powershell
+    & "C:\xampp\php\php.exe" -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+    ```
 
-   `Nonce || Tag || Ciphertext`
+5.  Atur APP_KEY pada sesi PowerShell yang digunakan untuk menjalankan
+    server:
 
-Pada proses dekripsi, aplikasi memisahkan nonce, tag, dan ciphertext. Tag diverifikasi terlebih dahulu menggunakan `hash_equals()`. Jika valid, keystream dibuat kembali dan operasi XOR dilakukan untuk memperoleh plaintext.
+    ``` powershell
+    $env:APP_KEY = "ISI_DENGAN_KEY_MILIKMU"
+    ```
 
-**Mengapa nonce harus berbeda?** Nonce acak membuat keystream berbeda untuk setiap enkripsi, sehingga penggunaan key yang sama tidak otomatis menghasilkan keystream yang sama.
+6.  Jalankan server:
 
-## 5. Instalasi dan konfigurasi
+    ``` powershell
+    & "C:\xampp\php\php.exe" -S 127.0.0.1:8000 -t "C:\xampp\htdocs\secure_notes_php"
+    ```
 
-### A. Siapkan server lokal
+7.  Buka `http://127.0.0.1:8000` di browser.
 
-Jalankan Apache dan MySQL melalui XAMPP.
+Konfigurasi database default pada `config.php`: - Host: `127.0.0.1` -
+Database: `secure_notes` - Username: `root` - Password: kosong
 
-Salin folder `secure_notes_php` ke direktori XAMPP:
+Sesuaikan jika konfigurasi MySQL lokal berbeda. `.env.example` hanya
+contoh variabel; aplikasi membaca environment variable melalui
+`getenv()` dan tidak otomatis memuat file `.env`.
 
-`C:\xampp\htdocs\secure_notes_php`
+> **Penting:** Simpan APP_KEY secara rahasia dan gunakan key yang sama
+> untuk membaca data yang telah dienkripsi. Jika key hilang atau
+> berubah, data lama tidak dapat diverifikasi dan didekripsi. Jangan
+> unggah APP_KEY ke GitHub.
 
-### B. Import database
+## Pengujian
 
-1. Buka `http://localhost/phpmyadmin`.
-2. Pilih menu **Import**.
-3. Pilih file `database.sql`.
-4. Klik **Import/Go**.
+  -----------------------------------------------------------------------
+  Skenario                            Hasil yang diharapkan
+  ----------------------------------- -----------------------------------
+  Menambah catatan                    Catatan tersimpan dalam bentuk
+                                      terenkripsi
 
-Database `secure_notes` dan tabel `notes` akan dibuat.
+  Membaca catatan                     Verifikasi berhasil dan plaintext
+                                      ditampilkan
 
+  Mengubah/menghapus catatan          Operasi CRUD berjalan
 
-### C. Atur konfigurasi database dan kunci
+  Memeriksa database                  Judul dan isi tidak tersimpan
+                                      sebagai plaintext
 
-Buat kunci aplikasi sepanjang 32 byte (64 karakter hexadecimal) melalui terminal PowerShell:
+  Mengubah ciphertext atau memakai    Verifikasi integritas gagal dan
+  key salah                           dekripsi ditolak
+  -----------------------------------------------------------------------
 
+## Dokumentasi Screenshot
 
-> & "C:\xampp\php\php.exe" -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+Simpan hasil capture aplikasi pada `assets/screenshots/` dan gunakan
+nama berikut:
 
+  File                           Bukti
+  ------------------------------ --------------------------------
+  `01-tampilan-utama.png`        Halaman utama
+  `02-tambah-catatan.png`        Form tambah catatan
+  `03-baca-catatan.png`          Catatan berhasil dibaca
+  `04-edit-catatan.png`          Proses edit
+  `05-hapus-catatan.png`         Proses hapus
+  `06-database-ciphertext.png`   Data terenkripsi di phpMyAdmin
+  `07-uji-manipulasi-data.png`   Pengujian perubahan ciphertext
+  `08-verifikasi-gagal.png`      Pesan verifikasi gagal
 
-Salin hasilnya. 
+Tambahkan gambar di README setelah file screenshot tersedia, menggunakan
+Markdown, misalnya:
 
-Atur environment variable sebelum menjalankan PHP:
-
-**Windows PowerShell:**
-```powershell
-$env:DB_HOST="127.0.0.1"
-$env:DB_NAME="secure_notes"
-$env:DB_USER="root"
-$env:DB_PASS=""
-$env:APP_KEY="$env:APP_KEY="ISI_DENGAN_KEY_MILIKMU"
-php -S 127.0.0.1:8000
+``` markdown
+![Tampilan utama](assets/screenshots/01-tampilan-utama.png)
 ```
 
-Jika menggunakan XAMPP, cara termudah untuk pengujian adalah mengatur environment variable pada konfigurasi server/terminal yang menjalankan Apache. Pastikan environment variable `APP_KEY` tersedia untuk proses PHP.
+## Catatan Keamanan
 
-Pengaturan default database pada `config.php` adalah host `127.0.0.1`, database `secure_notes`, user `root`, dan password kosong. Ubah sesuai konfigurasi MySQL masing-masing.
+Implementasi ini ditujukan untuk pembelajaran. Stream XOR dan konstruksi
+autentikasi pada proyek ini bukan pengganti algoritma enkripsi
+terstandarisasi yang telah diaudit untuk penggunaan produksi. Untuk
+aplikasi produksi, gunakan skema authenticated encryption (AEAD) yang
+telah teruji, seperti XChaCha20-Poly1305 melalui libsodium.
 
-### D. Jalankan aplikasi
+------------------------------------------------------------------------
 
-Jika memakai PHP built-in server, buka:
-
-`http://127.0.0.1:8000`
-
-
-## 6. Pengujian aplikasi
-
-Lakukan pengujian berikut:
-
-| No. | Pengujian | Hasil yang diharapkan |
-|---|---|---|
-| 1 | Tambah catatan | Data tersimpan dan muncul di daftar |
-| 2 | Baca catatan | Isi tampil sebagai plaintext setelah dekripsi |
-| 3 | Edit catatan | Perubahan tersimpan dan dapat dibaca |
-| 4 | Hapus catatan | Data tidak lagi muncul |
-| 5 | Periksa database | Kolom judul dan isi berisi ciphertext Base64, bukan teks asli |
-| 6 | Ubah ciphertext di database | Aplikasi menolak dekripsi karena verifikasi HMAC gagal |
-
-Untuk membuktikan enkripsi, buka phpMyAdmin → database `secure_notes` → tabel `notes` → **Browse**. Bandingkan isi kolom `title_encrypted` dan `content_encrypted` dengan teks yang dimasukkan pada aplikasi.
-
-## 7. Penjelasan file program
-
-- `config.php`: konfigurasi koneksi MySQL dan pembacaan environment variable.
-- `Crypto.php`: implementasi pembentukan keystream, XOR, enkripsi, dekripsi, dan verifikasi integritas.
-- `index.php`: antarmuka dan proses CRUD, termasuk validasi input, prepared statements, serta CSRF token.
-- `database.sql`: dump struktur database MySQL.
-- `assets/style.css`: tampilan antarmuka aplikasi.
-- `.env.example`: contoh nama konfigurasi yang dibutuhkan.
-
-
-
-Kunci enkripsi harus dijaga kerahasiaannya dan disimpan terpisah dari database. Jika kunci hilang, data lama tidak dapat didekripsi. Jika kunci diganti, catatan yang dienkripsi dengan kunci lama perlu didekripsi dan dienkripsi ulang terlebih dahulu.
-
-## 9. Kesimpulan
-
-Aplikasi Secure Notes menunjukkan penerapan kriptografi simetris Stream XOR pada operasi CRUD MySQL. Proses enkripsi dilakukan sebelum data disimpan dan proses dekripsi dilakukan saat data dibaca. Dengan demikian, data catatan yang tersimpan pada database berada dalam bentuk ciphertext.
+**Repository:** https://github.com/deladwiamandar/secure_note
