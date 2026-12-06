@@ -1,100 +1,28 @@
-# Secure Notes --- CRUD PHP dengan Stream XOR
+# Secure Notes — CRUD PHP dengan Stream XOR
 
-Aplikasi web sederhana untuk mengelola catatan menggunakan operasi
-**Create, Read, Update, Delete (CRUD)** pada MySQL. Aplikasi menerapkan
-enkripsi simetris berbasis **Stream XOR** dan verifikasi integritas
-menggunakan **HMAC-SHA256**. Judul dan isi catatan dienkripsi sebelum
-disimpan ke database, kemudian diverifikasi sebelum didekripsi dan
-ditampilkan.
+Secure Notes adalah aplikasi web sederhana untuk mengelola catatan menggunakan **Create, Read, Update, Delete (CRUD)** pada MySQL. Judul dan isi catatan dienkripsi menggunakan **Stream XOR** sebelum disimpan. Aplikasi juga menggunakan **HMAC-SHA256** untuk memverifikasi integritas data sebelum dekripsi.
 
-## 1. Teknologi yang Digunakan
+## Fitur
 
--   PHP
--   MySQL
--   XAMPP
--   HTML dan CSS
--   PDO untuk koneksi database
--   Stream XOR untuk enkripsi dan dekripsi
--   HMAC-SHA256 untuk pembentukan keystream dan autentikasi data
--   Base64 untuk merepresentasikan data biner sebagai teks
+- **Create:** menambahkan catatan; judul dan isi dienkripsi sebelum disimpan.
+- **Read:** memverifikasi tag HMAC, kemudian mendekripsi catatan untuk ditampilkan.
+- **Update:** mengenkripsi kembali judul dan isi setelah perubahan.
+- **Delete:** menghapus catatan berdasarkan ID.
+- **Integrity verification:** menolak dekripsi jika tag autentikasi tidak valid.
 
-## 2. Fitur Aplikasi
+## Teknologi
 
-1.  **Create** --- Menambahkan catatan. Judul dan isi dienkripsi sebelum
-    disimpan.
-2.  **Read** --- Mengambil catatan, memverifikasi tag HMAC, lalu
-    mendekripsi data untuk ditampilkan.
-3.  **Update** --- Memperbarui catatan dengan mengenkripsi kembali judul
-    dan isi yang baru.
-4.  **Delete** --- Menghapus catatan berdasarkan ID.
-5.  **Integrity Verification** --- Menolak proses dekripsi jika
-    verifikasi tag gagal.
+- PHP
+- MySQL
+- PDO
+- HTML dan CSS
+- Stream XOR
+- HMAC-SHA256
+- Base64
 
-Data judul dan isi catatan disimpan sebagai ciphertext. Database tidak
-menyimpan plaintext kedua bagian tersebut.
+## Struktur Proyek
 
-## 3. Cara Kerja Enkripsi dan Dekripsi
-
-Aplikasi menggunakan Stream XOR. Plaintext digabungkan dengan keystream
-melalui operasi XOR untuk menghasilkan ciphertext.
-
-### Proses Enkripsi
-
-1.  Pengguna memasukkan judul dan isi catatan.
-2.  Aplikasi membuat nonce acak sepanjang 16 byte.
-3.  Master key sepanjang 32 byte diturunkan menjadi dua kunci: kunci
-    enkripsi dan kunci autentikasi.
-4.  HMAC-SHA256 membentuk keystream per blok 32 byte berdasarkan nonce
-    dan counter.
-5.  Plaintext di-XOR dengan keystream untuk menghasilkan ciphertext.
-6.  HMAC-SHA256 menghasilkan tag autentikasi dari nonce dan ciphertext.
-7.  Nonce, tag, dan ciphertext digabungkan, kemudian di-encode
-    menggunakan Base64 sebelum disimpan.
-
-Rumus inti:
-
-`Ciphertext = Plaintext XOR Keystream`
-
-`Tag = HMAC-SHA256(Nonce || Ciphertext, Authentication Key)`
-
-### Proses Dekripsi
-
-1.  Aplikasi mengambil data terenkripsi dari database.
-2.  Data Base64 di-decode dan dipisahkan menjadi nonce, tag, serta
-    ciphertext.
-3.  Aplikasi menghitung ulang tag autentikasi.
-4.  Tag dibandingkan menggunakan `hash_equals()`.
-5.  Jika tag valid, aplikasi membentuk kembali keystream dan melakukan
-    operasi XOR untuk memperoleh plaintext.
-6.  Jika tag tidak valid, proses dekripsi ditolak dan aplikasi
-    menampilkan pesan kegagalan verifikasi integritas.
-
-**Format data yang disimpan:**
-
-`Base64(Nonce || Tag || Ciphertext)`
-
-Nonce dibuat secara acak untuk setiap proses enkripsi. Nonce bukan
-secret key dan tidak perlu dirahasiakan.
-
-## 4. Struktur Database
-
-Database yang digunakan bernama `secure_notes` dengan tabel utama
-`notes`.
-
-  Kolom                 Keterangan
-  --------------------- ----------------------------------------
-  `id`                  ID unik catatan
-  `title_encrypted`     Judul catatan dalam bentuk terenkripsi
-  `content_encrypted`   Isi catatan dalam bentuk terenkripsi
-  `created_at`          Waktu catatan dibuat
-  `updated_at`          Waktu catatan diperbarui
-
-Struktur database tersedia pada file `database.sql`. Kolom judul dan isi
-menyimpan data terenkripsi dalam format Base64.
-
-## 5. Struktur Folder Proyek
-
-``` text
+```text
 secure_notes_php/
 ├── assets/
 │   └── style.css
@@ -104,175 +32,182 @@ secure_notes_php/
 ├── database.sql
 ├── .env.example
 ├── .gitignore
-├── PANDUAN_PENGGUNA.md
 └── README.md
 ```
 
-Keterangan file utama:
+## Script dan Komponen yang Bekerja
 
--   `index.php` --- Antarmuka aplikasi dan proses CRUD.
--   `Crypto.php` --- Fungsi pembentukan keystream, enkripsi, dekripsi,
-    dan verifikasi integritas.
--   `config.php` --- Konfigurasi koneksi MySQL dan pembacaan environment
-    variable.
--   `database.sql` --- Struktur database dan tabel.
--   `assets/style.css` --- Pengaturan tampilan aplikasi.
--   `PANDUAN_PENGGUNA.md` --- Panduan penggunaan aplikasi.
+| File / Fungsi | Tanggung jawab |
+|---|---|
+| `index.php` | Antarmuka aplikasi dan alur CRUD; validasi input; CSRF token; pemanggilan proses enkripsi/dekripsi; escaping output HTML. |
+| `Crypto.php` — `__construct()` | Memvalidasi `APP_KEY` berformat 64 karakter hexadecimal, lalu memisahkan master key menjadi encryption key dan authentication key. |
+| `Crypto.php` — `makeKeystream()` | Membentuk keystream per blok 32 byte menggunakan HMAC-SHA256, nonce, dan counter. |
+| `Crypto.php` — `encrypt()` | Membuat nonce acak 16 byte, melakukan XOR plaintext dengan keystream, membuat tag HMAC, lalu menggabungkan nonce, tag, dan ciphertext dalam format Base64. |
+| `Crypto.php` — `decrypt()` | Decode Base64, memisahkan nonce/tag/ciphertext, memverifikasi tag dengan `hash_equals()`, lalu melakukan XOR untuk memperoleh plaintext. |
+| `config.php` — `env_value()` | Membaca environment variable dan nilai default. |
+| `config.php` — `db()` | Membuat koneksi MySQL menggunakan PDO dengan exception mode, associative fetch, dan native prepared statements. |
+| `database.sql` | Membuat database `secure_notes` dan tabel `notes`. |
+| `assets/style.css` | Mengatur tampilan aplikasi. |
 
-## 6. Persiapan Sebelum Menjalankan Aplikasi
+### Alur Kriptografi
 
-Pastikan XAMPP, PHP, MySQL, dan browser sudah tersedia.
+**Enkripsi**
 
-### A. Menyiapkan server lokal
+1. Aplikasi membuat nonce acak 16 byte untuk setiap nilai yang dienkripsi. Judul dan isi dienkripsi secara terpisah sehingga masing-masing memiliki nonce sendiri.
+2. Master key diturunkan menjadi dua kunci menggunakan HMAC-SHA256 dengan label berbeda: encryption key dan authentication key.
+3. Keystream dibentuk per blok 32 byte dari nonce dan counter.
+4. Plaintext di-XOR dengan keystream untuk menghasilkan ciphertext.
+5. Tag autentikasi dihitung dari nonce dan ciphertext.
+6. Data digabungkan dan di-encode sebagai Base64.
 
-Jalankan MySQL melalui XAMPP. Letakkan folder proyek pada:
+Rumus yang digunakan:
 
-`C:\xampp\htdocs\secure_notes_php`
-
-### B. Import database
-
-1.  Buka `http://localhost/phpmyadmin`.
-2.  Pilih menu **Import**.
-3.  Pilih file `database.sql` dari folder proyek.
-4.  Jalankan proses import.
-
-Database `secure_notes` dan tabel `notes` akan dibuat.
-
-### C. Membuat dan mengatur APP_KEY
-
-Buat master key sepanjang 32 byte (64 karakter hexadecimal) melalui
-PowerShell:
-
-``` powershell
-& "C:\xampp\php\php.exe" -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+```text
+Keystream block = HMAC-SHA256(Encryption Key, Nonce || Counter)
+Ciphertext       = Plaintext XOR Keystream
+Tag              = HMAC-SHA256(Authentication Key, Nonce || Ciphertext)
+Penyimpanan      = Base64(Nonce || Tag || Ciphertext)
 ```
 
-Salin hasilnya dan simpan secara rahasia. Sebelum menjalankan PHP
-built-in server, atur environment variable pada sesi PowerShell yang
-sama:
+**Dekripsi**
 
-``` powershell
+1. Data Base64 di-decode dan dipisahkan menjadi nonce, tag, dan ciphertext.
+2. Aplikasi menghitung ulang tag autentikasi.
+3. Tag dibandingkan menggunakan `hash_equals()`.
+4. Jika tag valid, ciphertext di-XOR dengan keystream untuk memperoleh plaintext.
+5. Jika tag tidak valid, proses dekripsi ditolak.
+
+## Persyaratan
+
+Siapkan lingkungan yang menyediakan:
+
+- PHP CLI dan web server PHP (PHP built-in server dapat digunakan).
+- Ekstensi PHP **PDO MySQL**, **Hash**, dan **MBString**.
+- MySQL atau MariaDB.
+- Browser web.
+
+XAMPP, Laragon, MAMP, atau instalasi PHP dan MySQL terpisah dapat digunakan. Langkah di bawah menggunakan PHP built-in server agar dapat diterapkan pada Windows, Linux, maupun macOS.
+
+## Instalasi dan Menjalankan Aplikasi
+
+### 1. Ambil source code
+
+Clone repository:
+
+```bash
+git clone https://github.com/deladwiamandar/secure_note.git
+cd secure_note
+```
+
+Jika source code sudah diunduh, buka terminal pada folder proyek.
+
+### 2. Siapkan database
+
+Pastikan layanan MySQL/MariaDB aktif. Import file `database.sql` menggunakan salah satu cara berikut.
+
+**MySQL CLI:**
+
+```bash
+mysql -u root -p < database.sql
+```
+
+Masukkan password database saat diminta. Jika akun database tidak menggunakan password, sesuaikan opsi koneksinya.
+
+**Alternatif:** buka phpMyAdmin, pilih menu **Import**, pilih `database.sql`, lalu jalankan import.
+
+File `database.sql` membuat database `secure_notes` dan tabel `notes`.
+
+> **Perhatian:** script database menggunakan `DROP TABLE IF EXISTS notes`. Import ulang akan menghapus tabel `notes` beserta data yang ada. Cadangkan data terlebih dahulu jika masih diperlukan.
+
+### 3. Buat APP_KEY
+
+Buat master key acak sepanjang 32 byte (64 karakter hexadecimal):
+
+```bash
+php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+```
+
+Simpan hasilnya secara rahasia. Jangan memasukkan APP_KEY asli ke source code atau repository.
+
+### 4. Atur environment variable
+
+Aplikasi membaca konfigurasi melalui `getenv()`. File `.env.example` hanya contoh nama variabel dan **tidak dimuat otomatis**.
+
+Atur variabel berikut pada terminal yang sama dengan terminal untuk menjalankan server.
+
+**Windows PowerShell:**
+
+```powershell
 $env:APP_KEY = "ISI_DENGAN_KEY_64_KARAKTER_HEX"
+$env:DB_HOST = "127.0.0.1"
+$env:DB_NAME = "secure_notes"
+$env:DB_USER = "root"
+$env:DB_PASS = ""
 ```
 
-Ganti placeholder dengan key yang dihasilkan sendiri. Jangan memasukkan
-key asli ke README, source code, atau repository GitHub.
+**Linux / macOS (Bash atau Zsh):**
 
-Konfigurasi database default pada `config.php` adalah:
-
-  Pengaturan   Nilai default
-  ------------ ----------------
-  Host         `127.0.0.1`
-  Database     `secure_notes`
-  Username     `root`
-  Password     kosong
-
-Sesuaikan jika konfigurasi MySQL lokal berbeda. File `.env.example`
-hanya berisi contoh variabel; aplikasi membaca environment variable
-melalui `getenv()` dan tidak otomatis memuat file `.env`.
-
-### D. Menjalankan aplikasi
-
-Jalankan perintah berikut pada PowerShell:
-
-``` powershell
-& "C:\xampp\php\php.exe" -S 127.0.0.1:8000 -t "C:\xampp\htdocs\secure_notes_php"
+```bash
+export APP_KEY="ISI_DENGAN_KEY_64_KARAKTER_HEX"
+export DB_HOST="127.0.0.1"
+export DB_NAME="secure_notes"
+export DB_USER="root"
+export DB_PASS=""
 ```
 
-Kemudian buka browser dan akses:
+Ganti nilai `APP_KEY` dengan hasil dari langkah sebelumnya. Sesuaikan konfigurasi database jika berbeda.
 
-`http://127.0.0.1:8000`
+Nilai default database pada `config.php` adalah:
 
-**Penting:** Gunakan APP_KEY yang sama untuk membaca data yang telah
-dienkripsi. Jika key hilang atau berubah, data lama tidak dapat
-diverifikasi dan didekripsi menggunakan key baru.
+| Variabel | Default |
+|---|---|
+| `DB_HOST` | `127.0.0.1` |
+| `DB_NAME` | `secure_notes` |
+| `DB_USER` | `root` |
+| `DB_PASS` | kosong |
 
-## 7. Pengujian Aplikasi
+### 5. Jalankan aplikasi
 
-Pengujian dilakukan untuk memeriksa fungsi CRUD, penyimpanan ciphertext,
-dan verifikasi integritas.
+Dari direktori proyek, jalankan:
 
-  -----------------------------------------------------------------------
-  No.                     Skenario Pengujian      Hasil yang diharapkan
-  ----------------------- ----------------------- -----------------------
-  1                       Menambahkan catatan     Catatan tersimpan dan
-                                                  muncul pada daftar
-
-  2                       Membaca catatan         Data berhasil
-                                                  diverifikasi dan
-                                                  ditampilkan
-
-  3                       Mengubah catatan        Perubahan tersimpan dan
-                                                  dapat dibaca kembali
-
-  4                       Menghapus catatan       Catatan terhapus dari
-                                                  aplikasi dan database
-
-  5                       Memeriksa database      Judul dan isi tersimpan
-                                                  sebagai ciphertext
-                                                  Base64
-
-  6                       Mengubah ciphertext     Verifikasi HMAC gagal
-                          secara manual           dan dekripsi ditolak
-
-  7                       Menggunakan APP_KEY     Verifikasi integritas
-                          yang salah              gagal
-  -----------------------------------------------------------------------
-
-Untuk memeriksa hasil enkripsi, buka phpMyAdmin → database
-`secure_notes` → tabel `notes`. Periksa kolom `title_encrypted` dan
-`content_encrypted`; nilainya seharusnya tidak sama dengan teks asli
-yang dimasukkan melalui aplikasi.
-
-## 8. Dokumentasi Screenshot
-
-Simpan hasil capture aplikasi pada folder `assets/screenshots/`.
-Screenshot berikut dapat digunakan sebagai bukti implementasi dan
-pengujian:
-
-  Nama file                      Bukti yang ditampilkan
-  ------------------------------ --------------------------------------
-  `01-tampilan-utama.png`        Halaman utama dan daftar catatan
-  `02-tambah-catatan.png`        Form penambahan catatan
-  `03-baca-catatan.png`          Catatan berhasil dibaca
-  `04-edit-catatan.png`          Proses perubahan catatan
-  `05-hapus-catatan.png`         Proses penghapusan catatan
-  `06-database-ciphertext.png`   Data terenkripsi pada phpMyAdmin
-  `07-uji-manipulasi-data.png`   Perubahan ciphertext untuk pengujian
-  `08-verifikasi-gagal.png`      Pesan verifikasi integritas gagal
-
-Setelah screenshot tersedia, tampilkan di README dengan format Markdown,
-misalnya:
-
-``` markdown
-![Tampilan utama aplikasi](assets/screenshots/01-tampilan-utama.png)
+```bash
+php -S 127.0.0.1:8000
 ```
 
-Pastikan screenshot tidak menampilkan APP_KEY, password, atau informasi
-rahasia lainnya. Gunakan data percobaan untuk dokumentasi.
+Buka alamat berikut pada browser:
 
-## 9. Catatan Keamanan
+```text
+http://127.0.0.1:8000
+```
 
-Aplikasi ini dibuat untuk pembelajaran dan demonstrasi konsep
-kriptografi. Konstruksi Stream XOR dan HMAC-SHA256 pada proyek ini
-merupakan implementasi edukatif, bukan pengganti algoritma enkripsi
-terstandarisasi yang telah diaudit untuk penggunaan produksi.
+PHP built-in server ditujukan untuk pengembangan dan pengujian lokal, bukan untuk deployment produksi.
 
-Untuk aplikasi produksi, gunakan skema authenticated encryption (AEAD)
-yang telah teruji, misalnya XChaCha20-Poly1305 melalui libsodium.
-APP_KEY harus disimpan secara rahasia dan terpisah dari source code
-serta database.
+### Catatan APP_KEY
 
-## 10. Kesimpulan
+Gunakan APP_KEY yang sama untuk membaca data yang sudah dienkripsi. Jika APP_KEY hilang atau berubah, data lama tidak dapat diverifikasi dan didekripsi menggunakan key baru. Simpan key dengan aman dan jangan mengunggahnya ke GitHub.
 
-Secure Notes PHP mendemonstrasikan penerapan Stream XOR pada operasi
-CRUD menggunakan PHP dan MySQL. Judul dan isi catatan dienkripsi sebelum
-disimpan ke database. Pada saat pembacaan, aplikasi memverifikasi tag
-HMAC-SHA256 terlebih dahulu dan hanya melakukan dekripsi jika verifikasi
-berhasil. Dengan demikian, proyek ini memperlihatkan penerapan enkripsi
-dan pemeriksaan integritas data dalam aplikasi web sederhana.
+## Pengujian
 
-------------------------------------------------------------------------
+Gunakan skenario berikut untuk memeriksa aplikasi:
 
-**Repository:** [Secure Notes
-PHP](https://github.com/deladwiamandar/secure_note)
+| No. | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | Menambahkan catatan | Catatan tersimpan dan muncul pada daftar. |
+| 2 | Membaca catatan | Data diverifikasi dan ditampilkan sebagai plaintext. |
+| 3 | Mengubah catatan | Perubahan tersimpan dan dapat dibaca kembali. |
+| 4 | Menghapus catatan | Catatan terhapus dari aplikasi dan database. |
+| 5 | Memeriksa tabel `notes` | Judul dan isi tersimpan sebagai ciphertext Base64, bukan teks asli. |
+| 6 | Mengubah ciphertext secara manual | Verifikasi HMAC gagal dan dekripsi ditolak. |
+| 7 | Menggunakan APP_KEY berbeda | Verifikasi integritas gagal. |
+
+Untuk memeriksa penyimpanan ciphertext, buka database `secure_notes`, tabel `notes`, lalu periksa kolom `title_encrypted` dan `content_encrypted`.
+
+## Catatan Keamanan
+
+Proyek ini dibuat untuk pembelajaran dan demonstrasi konsep Stream XOR serta pemeriksaan integritas menggunakan HMAC-SHA256. Implementasi ini bersifat edukatif dan bukan pengganti algoritma enkripsi terstandarisasi yang telah diaudit untuk penggunaan produksi.
+
+Untuk aplikasi produksi, gunakan skema authenticated encryption (AEAD) yang telah teruji, misalnya XChaCha20-Poly1305 melalui libsodium. Simpan APP_KEY secara rahasia dan terpisah dari source code serta database.
+
+## Repository
+
+[https://github.com/deladwiamandar/secure_note](https://github.com/deladwiamandar/secure_note)
