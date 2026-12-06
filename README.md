@@ -94,7 +94,7 @@ $env:DB_HOST="127.0.0.1"
 $env:DB_NAME="secure_notes"
 $env:DB_USER="root"
 $env:DB_PASS=""
-$env:APP_KEY="096c760cf4de0d4dd61f5f842e39f111b9f558f952f9f61f31ee2484c7cd7ceb."
+$env:APP_KEY="$env:APP_KEY="ISI_DENGAN_KEY_MILIKMU"
 php -S 127.0.0.1:8000
 ```
 
